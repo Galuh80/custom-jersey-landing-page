@@ -2,6 +2,31 @@
 -- Table `portfolios` already exists with columns: id, path, created_at.
 -- This adds the storage bucket + row level security policies.
 
+-- 0) Product category, used by the gallery tabs and the upload form.
+alter table public.portfolios
+    add column if not exists category text;
+
+alter table public.portfolios
+    drop constraint if exists portfolios_category_check;
+
+alter table public.portfolios
+    add constraint portfolios_category_check
+    check (
+        category is null
+        or category in (
+            'PDH',
+            'Kaos Polos',
+            'Jersey',
+            'Training',
+            'Kolor',
+            'Rompi',
+            'Jaket'
+        )
+    );
+
+create index if not exists portfolios_category_idx
+    on public.portfolios (category);
+
 -- 1) Public storage bucket for the images
 insert into storage.buckets (id, name, public)
 values ('portfolios', 'portfolios', true)
@@ -19,6 +44,11 @@ drop policy if exists "portfolios auth insert" on public.portfolios;
 create policy "portfolios auth insert"
     on public.portfolios for insert
     to authenticated with check (true);
+
+drop policy if exists "portfolios auth update" on public.portfolios;
+create policy "portfolios auth update"
+    on public.portfolios for update
+    to authenticated using (true) with check (true);
 
 drop policy if exists "portfolios auth delete" on public.portfolios;
 create policy "portfolios auth delete"

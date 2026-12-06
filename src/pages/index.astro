@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import Layout from "../layouts/Layout.astro";
+import { CATEGORIES } from "../data/categories";
 
 // Resolve relative to this file so it works regardless of process.cwd().
 const portfolioDir = fileURLToPath(
@@ -670,14 +671,46 @@ const faqs = [
         <!-- GALERI PRODUKSI -->
         <section id="galeri" class="py-20 md:py-28">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div class="text-center mb-14 reveal">
+                <div class="text-center mb-10 reveal">
                     <h2 class="font-display text-3xl md:text-4xl font-bold mb-4">
                         Galeri Produksi
                     </h2>
                     <p class="text-white/60 max-w-2xl mx-auto">
-                        {gallery.length} contoh jersey custom yang sudah kami
-                        produksi untuk tim & komunitas.
+                        <span id="gallery-count">{gallery.length}</span> contoh
+                        jersey custom yang sudah kami produksi untuk tim &
+                        komunitas.
                     </p>
+                </div>
+                <div
+                    id="gallery-tabs"
+                    class="flex flex-wrap items-center justify-center gap-2 mb-8"
+                    role="tablist"
+                    aria-label="Kategori galeri"
+                >
+                    <button
+                        type="button"
+                        data-category="all"
+                        class="gallery-tab is-active px-4 py-2 rounded-full text-sm font-medium border transition"
+                        aria-pressed="true"
+                    >
+                        Semua
+                    </button>
+                    {CATEGORIES.map((category) => (
+                        <button
+                            type="button"
+                            data-category={category}
+                            class="gallery-tab px-4 py-2 rounded-full text-sm font-medium border transition"
+                            aria-pressed="false"
+                        >
+                            {category}
+                        </button>
+                    ))}
+                </div>
+                <div
+                    id="gallery-empty"
+                    class="hidden text-center text-sm text-white/45 py-12"
+                >
+                    Belum ada contoh untuk kategori ini.
                 </div>
                 <div
                     id="gallery-slider"
@@ -899,20 +932,35 @@ const faqs = [
 
         const track = document.getElementById("gallery-track");
         const grid = document.getElementById("gallery-grid");
+        const slider = document.getElementById("gallery-slider");
+        const emptyEl = document.getElementById("gallery-empty");
+        const countEl = document.getElementById("gallery-count");
         const prevBtn = document.getElementById("gallery-prev");
         const nextBtn = document.getElementById("gallery-next");
+        const tabs = Array.from(document.querySelectorAll(".gallery-tab"));
+        interface GalleryItem {
+            file: string | null;
+            src: string | null;
+            category: string | null;
+        }
+
         const PER_PAGE = 16;
         let pageIndex = 0;
         let pageCount = 1;
+        let items: GalleryItem[] = [];
 
-        function card(src, alt, file) {
+        function card(entry: GalleryItem) {
             const item = document.createElement("div");
             item.className =
                 "group aspect-[4/3] rounded-xl overflow-hidden border border-white/5 bg-dark-800";
-            if (file) item.setAttribute("data-file", file);
+            if (entry.file) item.setAttribute("data-file", entry.file);
+            if (entry.category)
+                item.setAttribute("data-category", entry.category);
             const img = document.createElement("img");
-            img.src = src;
-            img.alt = alt || "Jersey custom Surly Apparel";
+            img.src = entry.src || "";
+            img.alt = entry.category
+                ? `${entry.category} custom Surly Apparel`
+                : "Jersey custom Surly Apparel";
             img.loading = "lazy";
             img.decoding = "async";
             img.className =
@@ -934,19 +982,17 @@ const faqs = [
             track.style.transform = `translateX(-${pageIndex * 100}%)`;
         }
 
-        function buildPages(items) {
-            pageCount = Math.ceil(items.length / PER_PAGE) || 1;
+        function buildPages(visible: GalleryItem[]) {
+            pageCount = Math.ceil(visible.length / PER_PAGE) || 1;
             track.innerHTML = "";
             for (let page = 0; page < pageCount; page++) {
                 const pageEl = document.createElement("div");
                 pageEl.className =
                     "gallery-page shrink-0 w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4";
-                items
+                visible
                     .slice(page * PER_PAGE, (page + 1) * PER_PAGE)
                     .forEach((entry) => {
-                        pageEl.appendChild(
-                            card(entry.src, entry.alt, entry.file),
-                        );
+                        pageEl.appendChild(card(entry));
                     });
                 track.appendChild(pageEl);
             }
@@ -967,32 +1013,107 @@ const faqs = [
             }
         });
 
-        if (grid && supabase) {
-            const localItems = Array.from(
-                grid.querySelectorAll("[data-file]"),
-            ).map((el) => ({
-                file: el.getAttribute("data-file"),
-                src: el.querySelector("img")?.getAttribute("src"),
-                alt: el.querySelector("img")?.getAttribute("alt"),
-            }));
-            const existing = new Set(localItems.map((item) => item.file));
+        function activeCategory() {
+            const active = tabs.find((tab) =>
+                tab.classList.contains("is-active"),
+            );
+            return active ? active.getAttribute("data-category") : "all";
+        }
 
-            supabase
+        function render() {
+            const category = activeCategory();
+            const visible =
+                category === "all"
+                    ? items
+                    : items.filter((entry) => entry.category === category);
+            if (countEl) countEl.textContent = String(visible.length);
+            if (emptyEl) emptyEl.classList.toggle("hidden", visible.length > 0);
+            if (slider) {
+                slider.classList.toggle("hidden", visible.length === 0);
+                slider.classList.toggle("flex", visible.length > 0);
+            }
+            buildPages(visible);
+        }
+
+        tabs.forEach((tab) => {
+            tab.addEventListener("click", () => {
+                tabs.forEach((other) => {
+                    const isActive = other === tab;
+                    other.classList.toggle("is-active", isActive);
+                    other.setAttribute("aria-pressed", String(isActive));
+                });
+                render();
+            });
+        });
+
+        // Built-in images have no category, so they only show under "Semua".
+        if (grid) {
+            items = Array.from(grid.querySelectorAll("[data-file]")).map(
+                (el) => ({
+                    file: el.getAttribute("data-file"),
+                    src: el.querySelector("img")?.getAttribute("src") ?? null,
+                    category: el.getAttribute("data-category"),
+                }),
+            );
+        }
+
+        async function loadUploads() {
+            if (!supabase) return;
+            const existing = new Set(items.map((entry) => entry.file));
+            const { data, error } = await supabase
                 .from("portfolios")
-                .select("path")
-                .order("created_at", { ascending: true })
-                .then(({ data, error }) => {
-                    if (error || !data) return;
-                    const extra = data
+                .select("path,category")
+                .order("created_at", { ascending: true });
+            if (error) {
+                // Keep the gallery working on databases that have not added
+                // the `category` column yet (see supabase/setup.sql).
+                const retry = await supabase
+                    .from("portfolios")
+                    .select("path")
+                    .order("created_at", { ascending: true });
+                if (retry.error || !retry.data) return;
+                items = items.concat(
+                    retry.data
                         .filter((row) => row.path && !existing.has(row.path))
                         .map((row) => ({
                             file: row.path,
                             src: getPublicUrl(row.path),
-                            alt: "Jersey custom Surly Apparel",
-                        }));
-                    if (!extra.length) return;
-                    buildPages(localItems.concat(extra));
-                });
+                            category: null,
+                        })),
+                );
+                render();
+                return;
+            }
+            if (error || !data) return;
+            const extra = data
+                .filter((row) => row.path && !existing.has(row.path))
+                .map((row) => ({
+                    file: row.path,
+                    src: getPublicUrl(row.path),
+                    category: row.category || null,
+                }));
+            if (!extra.length) return;
+            items = items.concat(extra);
+            render();
         }
+
+        if (items.length) loadUploads();
     </script>
+
+    <style>
+        .gallery-tab {
+            color: rgba(255, 255, 255, 0.65);
+            background: rgba(255, 255, 255, 0.04);
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+        .gallery-tab:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.08);
+        }
+        .gallery-tab.is-active {
+            color: #020617;
+            background: var(--brand-500);
+            border-color: var(--brand-500);
+        }
+    </style>
 </Layout>
